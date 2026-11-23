@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Vanilla JS Space Map</title>
+    <style>
+        /* --- CSS3 --- */
+        :root {
+            --bg: #0a0e17;
+            --map-fill: #11151c;
+            --map-border: #ffcc00;
+            --point-color: #ffcc00;
+            --point-glow: rgba(255, 204, 0, 0.8);
+            --panel-bg: #151c28;
+            --text: #fff;
+        }
+
+        body {
+            margin: 0;
+            background-color: var(--bg);
+            color: var(--text);
+            font-family: sans-serif;
+            overflow: hidden; /* Скрываем скроллы */
+            user-select: none;
+        }
+
+        /* Контейнер для карты */
+        #map-container {
+            width: 100vw;
+            height: 100vh;
+            cursor: grab;
+        }
+        #map-container:active {
+            cursor: grabbing;
+        }
+
+        /* Стили для SVG-карты */
+        svg {
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Страны */
+        .country {
+            fill: var(--map-fill);
+            stroke: var(--map-border);
+            stroke-width: 0.5px;
+            stroke-linejoin: round;
+            transition: fill 0.3s;
+        }
+        .country:hover {
+            fill: #1a202c; /* Чуть светлее при наведении */
+        }
+
+        /* Точки путешествий */
+        .point {
+            fill: var(--point-color);
+            /* Магия свечения в CSS3 */
+            filter: drop-shadow(0 0 4px var(--point-glow)) drop-shadow(0 0 8px var(--point-glow));
+            cursor: pointer;
+            transition: transform 0.2s;
+        }
+        .point:hover {
+            transform: scale(1.5);
+        }
+
+        /* Панель интерфейса */
+        .ui-panel {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(21, 28, 40, 0.8);
+            backdrop-filter: blur(10px);
+            padding: 20px;
+            border-radius: 15px;
+            border: 1px solid #333;
+            z-index: 10;
+        }
+        .ui-panel h2 { margin: 0 0 10px 0; font-size: 20px; }
+        .ui-panel p { margin: 0; font-size: 14px; color: #aaa; }
+    </style>
+</head>
+<body>
+
+    <!-- Интерфейс -->
+    <div class="ui-panel">
+        <h2>Мои путешествия</h2>
+        <p>Нажми на точку</p>
+    </div>
+
+    <!-- Контейнер для карты -->
+    <div id="map-container">
+        <svg id="map-svg" viewBox="0 0 1000 500" preserveAspectRatio="xMidYMid slice">
+            <g id="map-layer"></g> <!-- Сюда рисуем страны -->
+            <g id="points-layer"></g> <!-- Сюда рисуем точки -->
+        </svg>
+    </div>
+
+    <script>
+        // --- VANILLA JS ---
+        
+        const svg = document.getElementById('map-svg');
+        const mapLayer = document.getElementById('map-layer');
+        const pointsLayer = document.getElementById('points-layer');
+        const container = document.getElementById('map-container');
+
+        // 1. Проекция координат (Широта/Долгота) в пиксели SVG
+        // Простая проекция Меркатора (упрощенная для красоты)
+        function project(lng, lat) {
+            const x = (lng + 180) * (1000 / 360);
+            const y = (90 - lat) * (500 / 180);
+            return [x, y];
+        }
+
+        // 2. Загрузка контуров стран (GeoJSON)
+        // Берем открытый файл со странами (без ключей)
+        const geoJsonUrl = 'https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json';
+
+        fetch(geoJsonUrl)
+            .then(res => res.json())
+            .then(data => {
+                let pathsHtml = '';
+                
+                data.features.forEach(feature => {
+                    // Пропускаем Антарктиду (она портит вид)
+                    if (feature.properties.name === "Antarctica") return;
+
+                    const coords = feature.geometry.coordinates;
+                    let pathData = '';
+
+                    // Обработка MultiPolygon и Polygon
+                    const polygons = feature.geometry.type === 'Polygon' ? [coords] : coords;
+
+                    polygons.forEach(polygon => {
+                        polygon.forEach(ring => {
+                            ring.forEach((coord, i) => {
+                                const [x, y] = project(coord[0], coord[1]);
+                                pathData += (i === 0 ? 'M' : 'L') + `${x},${y} `;
+                            });
+                            pathData += 'Z '; // Закрываем контур
+                        });
+                    });
+
+                    // Добавляем страну в SVG
+                    pathsHtml += `<path d="${pathData}" class="country" data-name="${feature.properties.name}"></path>`;
+                });
+
+                // Вставляем все страны разом (быстрее, чем по одной)
+                mapLayer.innerHTML = pathsHtml;
+            });
+
+        // 3. Добавление светящихся точек (Наши путешествия)
+        // Координаты (Долгота, Широта)
+        const myTravels = [
+            { name: 'Москва', lng: 37.61, lat: 55.75 },
+            { name: 'Париж', lng: 2.35, lat: 48.85 },
+            { name: 'Рим', lng: 12.48, lat: 41.89 },
+            { name: 'Стамбул', lng: 28.97, lat: 41.00 },
+            { name: 'Токио', lng: 139.69, lat: 35.68 }
+        ];
+
+        myTravels.forEach(travel => {
+            const [x, y] = project(travel.lng, travel.lat);
+            
+            // Создаем SVG-круг
+            const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+            circle.setAttribute('cx', x);
+            circle.setAttribute('cy', y);
+            circle.setAttribute('r', '3'); // Радиус точки
+            circle.setAttribute('class', 'point');
+            
+            // Добавляем всплывающую подсказку через нативный SVG title
+            const title = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+            title.textContent = travel.name;
+            circle.appendChild(title);
+
+            // Клик по точке
+            circle.addEventListener('click', () => {
+                alert(`Выбрано: ${travel.name}`);
+            });
+
+            pointsLayer.appendChild(circle);
+        });
+
+        // 4. ПАН И ЗУМ (Перетаскивание и масштабирование на чистом JS)
+        let isDragging = false;
+        let startX, startY;
+        let currentViewBox = { x: 0, y: 0, w: 1000, h: 500 };
+
+        // Перетаскивание (Pan)
+        container.addEventListener('mousedown', (e) => {
+            isDragging = true;
+            startX = e.clientX;
+            startY = e.clientY;
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (!isDragging) return;
+            
+            const dx = (e.clientX - startX) * (currentViewBox.w / container.clientWidth);
+            const dy = (e.clientY - startY) * (currentViewBox.h / container.clientHeight);
+            
+            currentViewBox.x -= dx;
+            currentViewBox.y -= dy;
+            
+            updateViewBox();
+            
+            startX = e.clientX;
+            startY = e.clientY;
+        });
+
+        window.addEventListener('mouseup', () => {
+            isDragging = false;
+        });
+
+        // Масштабирование (Zoom)
+        container.addEventListener('wheel', (e) => {
+            e.preventDefault(); // Отключаем скролл страницы
+            
+            const zoomFactor = e.deltaY > 0 ? 1.1 : 0.9; // Вниз - отдаляем, Вверх - приближаем
+            
+            // Приближаем/отдаляем относительно центра
+            const newW = currentViewBox.w * zoomFactor;
+            const newH = currentViewBox.h * zoomFactor;
+            
+            // Не даем зумить слишком сильно
+            if (newW > 100 || newW < 5000) {
+                currentViewBox.x -= (newW - currentViewBox.w) / 2;
+                currentViewBox.y -= (newH - currentViewBox.h) / 2;
+                currentViewBox.w = newW;
+                currentViewBox.h = newH;
+                updateViewBox();
+            }
+        });
+
+        function updateViewBox() {
+            svg.setAttribute('viewBox', `${currentViewBox.x} ${currentViewBox.y} ${currentViewBox.w} ${currentViewBox.h}`);
+        }
+    </script>
+</body>
+</html>
